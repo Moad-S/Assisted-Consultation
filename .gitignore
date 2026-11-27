@@ -11,3 +11,4 @@ client/dist
 
 .vscode/*.log
 .claude/settings.local.json
+!**/.env.example
