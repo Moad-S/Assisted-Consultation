@@ -3,6 +3,8 @@ import { initReactI18next } from "react-i18next";
 import LanguageDetector from "i18next-browser-languagedetector";
 import en from "./en.json";
 import es from "./es.json";
+import fr from "./fr.json";
+import { LANGUAGES, findLanguage } from "./languages";
 
 i18n
   .use(LanguageDetector)
@@ -11,9 +13,10 @@ i18n
     resources: {
       en: { translation: en },
       es: { translation: es },
+      fr: { translation: fr },
     },
     fallbackLng: "en",
-    supportedLngs: ["en", "es"],
+    supportedLngs: LANGUAGES.map(({ code }) => code),
     nonExplicitSupportedLngs: true,
     detection: {
       order: ["localStorage", "navigator"],
@@ -26,7 +29,7 @@ i18n
 // Keep <html lang> in sync with the active language
 const applyHtmlLang = (lng) => {
   if (typeof document !== "undefined") {
-    document.documentElement.lang = lng?.startsWith("es") ? "es" : "en";
+    document.documentElement.lang = findLanguage(lng).code;
   }
 };
 applyHtmlLang(i18n.resolvedLanguage || i18n.language);

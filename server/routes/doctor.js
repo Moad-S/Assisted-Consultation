@@ -3,6 +3,7 @@ const { asyncRouter } = require("../utils/asyncRouter");
 const router = asyncRouter();
 const { pool } = require("../db");
 const { requireAuth, requireRole } = require("../middleware/authz");
+const { LANG_NAMES, DEFAULT_LANG, toSupportedLang } = require("../utils/languages");
 
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const genAI = new GoogleGenerativeAI(process.env.GOOGLE_API_KEY);
@@ -114,12 +115,18 @@ function normalizeYesNoUnknown(v) {
   if (!v) return null;
   const t = safeText(v).trim().toLowerCase();
   if (!t) return null;
-  if (t.includes("addict") || t.includes("adicc") || t.includes("adicto"))
+  if (
+    t.includes("addict") ||
+    t.includes("adicc") ||
+    t.includes("adicto") ||
+    /(^|\s)d[eé]pendan/.test(t) // "dépendant", but not "indépendant"
+  )
     return "addiction";
   if (
     [
       "yes", "y", "true", "uses", "drinks", "smokes",
       "sí", "si", "s", "verdadero", "consume", "bebe", "fuma",
+      "oui", "vrai", "consomme", "boit", "fume", "fumeur", "fumeuse",
     ].includes(t)
   )
     return "yes";
@@ -127,10 +134,11 @@ function normalizeYesNoUnknown(v) {
     [
       "no", "n", "false", "denies", "none",
       "falso", "niega", "ninguno", "nunca",
+      "non", "faux", "nie", "aucun", "aucune", "jamais",
     ].includes(t)
   )
     return "no";
-  if (["unknown", "unk", "desconocido", "desc", "n/a"].includes(t))
+  if (["unknown", "unk", "desconocido", "desc", "n/a", "inconnu", "inconnue"].includes(t))
     return "unknown";
   return t;
 }
@@ -167,11 +175,18 @@ function canonicalizeAllergy(s, lang = "en") {
   t = t.replace(/\s+/g, " ").trim();
   if (!t) return "";
 
-  const hasAllergyWord = /\b(allergy|allergic|alergia|al[eé]rgico|al[eé]rgica)\b/i.test(t);
+  const hasAllergyWord = /\b(allergy|allergic|alergia|al[eé]rgico|al[eé]rgica|allergies?|allergique)\b/i.test(t);
 
   if (lang === "es") {
     // Spanish reads "Alergia a X"; only add the prefix if not already present
     if (!hasAllergyWord) t = `Alergia a ${t}`;
+  } else if (lang === "fr") {
+    // "Allergie : X" avoids choosing between "à la", "au" and "aux"
+    const isNegative = /^(aucune?|non|pas|sans|nie)\b/i.test(t);
+    if (!hasAllergyWord && !isNegative) {
+      t = t.replace(/^(?:à\s+)?(?:(?:le|la|les|aux?|du|des)\s+|l['’]\s*)/i, "");
+      t = `Allergie : ${t}`;
+    }
   } else {
     if (!hasAllergyWord) t = `${t} allergy`;
     t = t.replace(/\ballergy\s+allergy\b/i, "allergy").trim();
@@ -186,12 +201,14 @@ function wordToNumberMaybe(w) {
     six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
     uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5,
     seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10,
+    un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5,
+    sept: 7, huit: 8, neuf: 9, dix: 10, // "six" is the same as in English
   };
   const key = safeText(w).trim().toLowerCase();
   return m[key] != null ? String(m[key]) : null;
 }
 
-// singular/plural forms per time unit, English + Spanish
+// singular/plural forms per time unit, English + Spanish + French
 const UNIT_FORMS = {
   day: ["day", "days"],
   week: ["week", "weeks"],
@@ -203,11 +220,18 @@ const UNIT_FORMS = {
   mes: ["mes", "meses"],
   año: ["año", "años"],
   ano: ["año", "años"],
+  jour: ["jour", "jours"],
+  semaine: ["semaine", "semaines"],
+  mois: ["mois", "mois"],
+  an: ["an", "ans"],
+  année: ["année", "années"],
+  annee: ["année", "années"],
 };
 const UNIT_SINGULARIZE = {
   days: "day", weeks: "week", months: "month", years: "year",
   días: "día", dias: "dia", semanas: "semana", meses: "mes",
   años: "año", anos: "ano",
+  jours: "jour", semaines: "semaine", ans: "an", années: "année", annees: "annee",
 };
 
 function pluralizeUnit(nStr, unit) {
@@ -219,23 +243,23 @@ function pluralizeUnit(nStr, unit) {
   return !n || n === 1 ? forms[0] : forms[1];
 }
 
-// Time-unit alternation used across duration regexes (English + Spanish)
-const UNIT_RE = "(day|days|week|weeks|month|months|year|years|día|dia|días|dias|semana|semanas|mes|meses|año|ano|años|anos)";
+// Time-unit alternation used across duration regexes (English + Spanish + French)
+const UNIT_RE = "(day|days|week|weeks|month|months|year|years|día|dia|días|dias|semana|semanas|mes|meses|año|ano|años|anos|jour|jours|semaine|semaines|mois|an|ans|année|annee|années|annees)";
 
-// Duration regexes built from UNIT_RE so they match English + Spanish units.
+// Duration regexes built from UNIT_RE so they match units in every language.
 // In each, group 1 is the number (or number-word) and group 2 is the unit.
 const RX_PAREN_DUR = new RegExp(`\\(\\s*(\\d+)\\s*${UNIT_RE}\\s*\\)\\s*$`, "i");
 const RX_X_DUR = new RegExp(`\\s*(?:x|×)\\s*(\\d+)\\s*${UNIT_RE}\\s*$`, "i");
 const RX_FOR_NUM = new RegExp(
-  `\\s*(?:for|durante|por)\\s+(\\d+)\\s*${UNIT_RE}\\s*$`,
+  `\\s*(?:for|durante|por|pendant|durant|pour)\\s+(\\d+)\\s*${UNIT_RE}\\s*$`,
   "i"
 );
 const RX_FOR_WORD = new RegExp(
-  `\\s*(?:for\\s+the\\s+duration\\s+of|durante\\s+la\\s+duración\\s+de)\\s+([a-zñáéíóú]+)\\s*${UNIT_RE}\\s*$`,
+  `\\s*(?:for\\s+the\\s+duration\\s+of|durante\\s+la\\s+duración\\s+de|(?:pendant|durant|pour)(?:\\s+une\\s+durée\\s+de)?)\\s+([a-zñáéíóú]+)\\s*${UNIT_RE}\\s*$`,
   "i"
 );
 const RX_DUR_OF_NUM = new RegExp(
-  `\\s*(?:duration\\s+of|duración\\s+de)\\s+(\\d+)\\s*${UNIT_RE}\\s*$`,
+  `\\s*(?:duration\\s+of|duración\\s+de|(?:(?:pendant|durant|pour)\\s+une\\s+)?durée\\s+de)\\s+(\\d+)\\s*${UNIT_RE}\\s*$`,
   "i"
 );
 
@@ -272,7 +296,7 @@ function canonicalizePatientMedication(s) {
   t = t.replace(/\s+/g, " ").trim();
   if (!t) return "";
 
-  // strip trailing duration formats (English + Spanish)
+  // strip trailing duration formats
   t = t.replace(RX_PAREN_DUR, "").trim();
   t = t.replace(RX_X_DUR, "").trim();
   t = t.replace(RX_FOR_NUM, "").trim();
@@ -293,6 +317,7 @@ function canonicalizeFamilyHistoryItem(s) {
   t = t.replace(/^fhx\s+of\s+/i, "").trim();
   t = t.replace(/^antecedentes familiares de\s+/i, "").trim();
   t = t.replace(/^antecedente familiar de\s+/i, "").trim();
+  t = t.replace(/^ant[eé]c[eé]dents?\s+familia(?:l|ux)\s+(?:de\s+|d['’]\s*)/i, "").trim();
 
   return titleCaseFirst(t);
 }
@@ -304,7 +329,7 @@ function canonicalizeSocialHistoryItem(s) {
   if (!t) return "";
 
   if (
-    /\b(smok|tobacco|cigarette|alcohol|drink|drugs?|cannabis|marijuana|opioid|cocaine|fum|tabaco|cigarrillo|beber|bebe|drogas?|marihuana|opioide|cocaína|cocaina)\b/i.test(
+    /\b(smok|tobacco|cigarette|alcohol|drink|drugs?|cannabis|marijuana|opioid|cocaine|fum|tabaco|cigarrillo|beber|bebe|drogas?|marihuana|opioide|cocaína|cocaina|fum(?:e|er|eur|euse)|tabac|tabagisme|tabagique|alcool\w*|boit|boire|drogues?|opioïdes?|cocaïne)\b/i.test(
       t
     )
   ) {
@@ -357,8 +382,8 @@ function isPrescriptionLikeItem(s) {
   return false;
 }
 
-const RX_DISCONTINUE = /^(discontinue|suspender|suspende|descontinuar)\s*:\s*/i;
-const RX_STOPPED = /\((discontinued|stopped|suspendido|descontinuado)\)/i;
+const RX_DISCONTINUE = /^(discontinue|suspender|suspende|descontinuar|arr[eê]ter|arr[eê]t|suspendre|cesser|interrompre)\s*:\s*/i;
+const RX_STOPPED = /\((discontinued|stopped|suspendido|descontinuado|(?:arrêt|stopp|cess)ée?s?|(?:suspend|interromp)ue?s?)\)/i;
 
 // Names a medication goes by, without dose or schedule:
 // "Xanax (alprazolam) 0.5mg daily" -> ["xanax", "alprazolam"]
@@ -370,6 +395,12 @@ function medicationNames(s) {
     .filter(Boolean);
 }
 
+const DISCONTINUED_LABEL = {
+  en: "discontinued",
+  es: "suspendido",
+  fr: "arrêté",
+};
+
 // Labels discontinued medications rather than deleting them, so the doctor still
 // sees the history. A stop with a duration is a pause, so it is left alone.
 function markDiscontinued(medications, prescriptions, lang) {
@@ -378,7 +409,7 @@ function markDiscontinued(medications, prescriptions, lang) {
       .filter((rx) => RX_DISCONTINUE.test(rx) && !RX_PAREN_DUR.test(rx))
       .flatMap((rx) => medicationNames(rx.replace(RX_DISCONTINUE, "")))
   );
-  const label = lang === "es" ? "suspendido" : "discontinued";
+  const label = DISCONTINUED_LABEL[lang] || DISCONTINUED_LABEL.en;
   return dedupePreserve(
     normalizeList(medications).map((med) =>
       !RX_STOPPED.test(med) && medicationNames(med).some((n) => stopped.has(n))
@@ -482,16 +513,25 @@ async function upsertProfileData(patientId, sessionId, merged) {
   }
 }
 
+const DURATION_FORMATS = {
+  en: '"(N days)"/"(N weeks)"/"(N months)"',
+  es: '"(N días)"/"(N semanas)"/"(N meses)"',
+  fr: '"(N jours)"/"(N semaines)"/"(N mois)"',
+};
+
 async function extractProfilePatchFromDoctorNoteAI(noteMd, lang = "en") {
   const text = safeText(noteMd).trim();
   if (!text) return null;
 
-  const langName = lang === "es" ? "Spanish" : "English";
+  const langName = LANG_NAMES[lang] || LANG_NAMES[DEFAULT_LANG];
   const systemInstruction =
     NOTE_PROFILE_EXTRACT_PROMPT +
     `\n\nLANGUAGE: The note is written in ${langName}. Write all free-text values in ${langName}. ` +
     `Keep the JSON keys and substance_use enum values ("yes"|"no"|"unknown"|"addiction") exactly as specified. ` +
-    `When a duration is present, format it in ${langName} as "(N días)"/"(N semanas)"/"(N meses)" for Spanish or "(N days)"/"(N weeks)"/"(N months)" for English.`;
+    `When a duration is present, format it in ${langName} as ${DURATION_FORMATS[lang] || DURATION_FORMATS.en}.` +
+    (lang === "fr"
+      ? ' For a medication being stopped, write "ARRÊTER : <med>" instead of "DISCONTINUE: <med>".'
+      : "");
 
   const model = genAI.getGenerativeModel({
     model: MODEL_NAME,
@@ -884,15 +924,15 @@ router.post(
       const doctorId = req.user.sub;
 
       // The note is authored in the doctor's language; drive extraction with it
-      let lang = "en";
+      let lang = DEFAULT_LANG;
       try {
         const { rows: drows } = await pool.query(
           `SELECT language FROM care_ai.users WHERE id = $1`,
           [doctorId]
         );
-        if (drows[0]?.language === "es") lang = "es";
+        lang = toSupportedLang(drows[0]?.language);
       } catch {
-        /* default to en */
+        /* keep the default */
       }
 
       const { rows } = await pool.query(

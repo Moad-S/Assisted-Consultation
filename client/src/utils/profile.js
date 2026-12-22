@@ -6,7 +6,7 @@ export function toList(value) {
 }
 
 // "No known allergies" and the like are findings, but not warnings
-const NEGATIVE = /^(no|none|nil|nka|nkda|denies|sin|ninguna?|niega)\b/i;
+const NEGATIVE = /^(no|none|nil|nka|nkda|denies|sin|ninguna?|niega|aucune?|non|pas|sans|nie)\b/i;
 
 export function hasAllergyWarning(allergies) {
   return allergies.some((a) => !NEGATIVE.test(a));

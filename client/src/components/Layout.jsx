@@ -31,7 +31,7 @@ export default function Layout({ app = false, children }) {
         <div
           className={`flex h-14 items-center justify-between gap-2 px-4 sm:px-6 ${app ? "" : "mx-auto max-w-6xl"}`}
         >
-          <Link to="/" aria-label={t("nav.home")} className="rounded-sm">
+          <Link to="/" aria-label={t("nav.home")} className="shrink-0 rounded-sm">
             <Logo />
           </Link>
 
@@ -44,7 +44,7 @@ export default function Layout({ app = false, children }) {
                     {session.user?.display_name || session.user?.email}
                   </span>
                 ) : (
-                  <Link to={`/${session.role}`} className={`${NAV_ITEM} hidden sm:inline-flex`}>
+                  <Link to={`/${session.role}`} className={`${NAV_ITEM} max-sm:hidden`}>
                     {t(`nav.${session.role}Dashboard`)}
                   </Link>
                 )}

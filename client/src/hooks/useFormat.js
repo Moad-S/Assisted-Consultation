@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { findLanguage } from "../i18n/languages";
 
 const SEX_KEYS = ["male", "female", "intersex", "other", "prefer_not_to_say"];
 
@@ -16,10 +17,9 @@ function ageFrom(birthDate) {
 
 export function useFormat() {
   const { t, i18n } = useTranslation();
-  const lang = i18n.resolvedLanguage?.startsWith("es") ? "es" : "en";
+  const { code: lang, locale } = findLanguage(i18n.resolvedLanguage);
 
   return useMemo(() => {
-    const locale = lang === "es" ? "es-ES" : "en-US";
     const format = (value, options) => {
       const date = new Date(value);
       return value && !Number.isNaN(date.getTime())
@@ -46,5 +46,5 @@ export function useFormat() {
         return SEX_KEYS.includes(key) ? t(`common.sex.${key}`) : String(v || "");
       },
     };
-  }, [lang, t]);
+  }, [lang, locale, t]);
 }

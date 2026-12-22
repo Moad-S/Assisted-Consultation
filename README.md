@@ -2,7 +2,7 @@
 
 An AI pre-consultation intake app. Before an appointment, a **patient** chats with an AI assistant that takes a structured medical history. The **doctor** then sees the transcript, an AI summary, and a structured patient profile, and can add their own notes.
 
-The app works in **English and Spanish**. Use the language toggle in the app.
+The app works in **English, Spanish and French**. Use the language toggle in the app.
 
 ---
 
@@ -96,7 +96,7 @@ Doctor ◀── transcript, summary, profile ◀──────────�
 
 | Part | Technology |
 |------|------------|
-| Frontend | React 19, Vite, React Router, Tailwind CSS, i18next (EN/ES) |
+| Frontend | React 19, Vite, React Router, Tailwind CSS, i18next (EN/ES/FR) |
 | Backend | Node.js, Express 4 |
 | Database | PostgreSQL (schema `care_ai`) |
 | AI | Google Gemini (model set by `GEMINI_MODEL`) |
@@ -167,7 +167,7 @@ This serves the built app and the API together at http://localhost:5001.
 │       ├── pages/          Home, Login, Signup, PatientHome, DoctorHome
 │       ├── components/     Shared UI, plus patient/ and doctor/ screens
 │       ├── hooks/          Data loading, date formatting, media queries
-│       ├── i18n/           en.json, es.json translations
+│       ├── i18n/           en.json, es.json, fr.json translations
 │       └── auth.js         Token helpers
 │
 ├── server/                 Express API

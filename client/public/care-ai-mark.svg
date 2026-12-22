@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Care AI</title>
+  <path fill="#0b4a5d" d="M2 2Q2 0 4 1L15 7H46Q61 7 61 22V25Q61 30 56 30H46V27H37V18H27V27H18V30H14Q2 30 2 18Z"/>
+  <path fill="#207f88" transform="rotate(180 32 32)" d="M2 2Q2 0 4 1L15 7H46Q61 7 61 22V25Q61 30 56 30H46V27H37V18H27V27H18V30H14Q2 30 2 18Z"/>
+</svg>

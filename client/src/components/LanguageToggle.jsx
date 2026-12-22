@@ -2,11 +2,7 @@ import { useTranslation } from "react-i18next";
 import { auth } from "../auth";
 import { saveLanguage } from "../api";
 import { useFormat } from "../hooks/useFormat";
-
-const LANGS = [
-  { code: "en", name: "English" },
-  { code: "es", name: "Español" },
-];
+import { LANGUAGES } from "../i18n/languages";
 
 export default function LanguageToggle() {
   const { t, i18n } = useTranslation();
@@ -20,7 +16,7 @@ export default function LanguageToggle() {
 
   return (
     <div role="group" aria-label={t("nav.language")} className="flex">
-      {LANGS.map(({ code, name }) => (
+      {LANGUAGES.map(({ code, name }) => (
         <button
           key={code}
           type="button"

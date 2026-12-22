@@ -1,11 +1,10 @@
-// Three staggered lines: question, answer, question.
+// Decorative: the link around it already has a name for screen readers.
+// Very narrow phones only have room for the mark.
 export default function Logo() {
   return (
-    <span className="flex items-center gap-2.5 text-record">
-      <svg width="24" height="22" viewBox="0 0 24 22" fill="currentColor" aria-hidden="true">
-        <path d="M0 1h16v5H0zM8 8.5h16v5H8zM0 16h16v5H0z" />
-      </svg>
-      <span className="text-lg font-bold">Care AI</span>
-    </span>
+    <picture>
+      <source media="(max-width: 359px)" srcSet="/care-ai-mark.svg" width="32" height="32" />
+      <img src="/care-ai-logo.svg" alt="" width="134" height="32" className="h-7 w-auto max-w-none sm:h-8" />
+    </picture>
   );
 }

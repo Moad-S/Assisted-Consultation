@@ -3,10 +3,14 @@ const jwt = require("jsonwebtoken");
 const { pool } = require("../db");
 const { requireAuth } = require("../middleware/authz");
 const { asyncRouter } = require("../utils/asyncRouter");
+const {
+  SUPPORTED_LANGS,
+  isSupportedLang,
+  toSupportedLang,
+} = require("../utils/languages");
 
 const router = asyncRouter();
 const JWT_SECRET = process.env.JWT_SECRET || "dev_secret_change_me";
-const SUPPORTED_LANGS = ["en", "es"];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_EMAIL_LENGTH = 254;
 
@@ -47,9 +51,7 @@ router.post("/signup", async (req, res) => {
 
     const hash = await bcrypt.hash(password, 10);
 
-    const lang = SUPPORTED_LANGS.includes(req.body.language)
-      ? req.body.language
-      : "en";
+    const lang = toSupportedLang(req.body.language);
 
     const ins = await pool.query(
       `INSERT INTO care_ai.users (role, email, display_name, password_hash, language)
@@ -130,8 +132,10 @@ router.post("/login", async (req, res) => {
 router.patch("/language", requireAuth, async (req, res) => {
   try {
     const { language } = req.body || {};
-    if (!SUPPORTED_LANGS.includes(language))
-      return res.status(400).json({ error: "language must be 'en' or 'es'" });
+    if (!isSupportedLang(language))
+      return res.status(400).json({
+        error: `language must be one of: ${SUPPORTED_LANGS.join(", ")}`,
+      });
 
     await pool.query(`UPDATE care_ai.users SET language = $2 WHERE id = $1`, [
       req.user.sub,

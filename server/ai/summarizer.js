@@ -1,5 +1,6 @@
 const { pool } = require("../db");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
+const { LANG_NAMES, DEFAULT_LANG, toSupportedLang } = require("../utils/languages");
 
 const genAI = new GoogleGenerativeAI(process.env.GOOGLE_API_KEY);
 const MODEL_NAME = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
@@ -73,12 +74,53 @@ const SUMMARY_PROMPT = (
   process.env.GEMINI_SUMMARY_PROMPT || DEFAULT_SUMMARY_PROMPT
 ).trim();
 
-const LANG_NAMES = { en: "English", es: "Spanish" };
+// Title of the differential section, plus the half-translated versions of it
+// that models tend to write (normalized: lowercase, no accents)
+const DIFFERENTIAL_HEADINGS = {
+  es: {
+    title: "Tres diagnósticos diferenciales principales",
+    variants: [
+      "top 3 differential diagnoses",
+      "top 3 diagnosticos diferenciales",
+    ],
+  },
+  fr: {
+    title: "Trois principaux diagnostics différentiels",
+    variants: [
+      "top 3 differential diagnoses",
+      "top 3 diagnostics differentiels",
+      "top 3 des diagnostics differentiels",
+    ],
+  },
+};
 
-const SPANISH_DIFFERENTIAL_HEADINGS = new Set([
-  "top 3 differential diagnoses",
-  "top 3 diagnosticos diferenciales",
-]);
+// The headings and bold labels of DEFAULT_SUMMARY_PROMPT. Left to itself the
+// model translates the content but keeps these in English.
+const SUMMARY_LABELS = {
+  fr: {
+    "Patient Summary": "Résumé du patient",
+    "Recommended Investigations": "Examens recommandés",
+    "Medication Considerations (for clinician)":
+      "Considérations médicamenteuses (pour le médecin)",
+    "Triage Assessment": "Évaluation du triage",
+    "Chief concern": "Motif de consultation",
+    "History of present illness": "Histoire de la maladie actuelle",
+    "Pertinent positives/negatives": "Éléments positifs/négatifs pertinents",
+    "Past medical/surgical history": "Antécédents médicaux/chirurgicaux",
+    "Medications / Allergies": "Médicaments / Allergies",
+    "Social history": "Mode de vie",
+    "Family history": "Antécédents familiaux",
+    "Risk flags": "Signes d'alerte",
+    "Not asked / not documented": "Non demandé / non renseigné",
+    "Supporting evidence": "Éléments en faveur",
+    "Key findings that would confirm or rule out":
+      "Éléments qui confirmeraient ou excluraient ce diagnostic",
+    "First-line treatment": "Traitement de première intention",
+    "Alternatives": "Alternatives",
+    "Medications to avoid": "Médicaments à éviter",
+    "Triage flag": "Niveau de triage",
+  },
+};
 
 function normalizeHeading(heading) {
   return String(heading || "")
@@ -90,29 +132,34 @@ function normalizeHeading(heading) {
 }
 
 // Models occasionally preserve the English "Top 3" prefix in an otherwise
-// Spanish summary. Normalize only that Markdown heading after generation.
+// translated summary, or leave the template's own headings and labels in English.
+// Fix those after generation.
 function localizeSummaryHeadings(markdown, lang) {
-  if (lang !== "es") return markdown;
+  const differential = DIFFERENTIAL_HEADINGS[lang];
+  if (!differential) return markdown;
+  const labels = SUMMARY_LABELS[lang] || {};
 
-  return String(markdown || "").replace(
-    /^(#{1,6}\s+)(.+?)\s*$/gm,
-    (line, prefix, heading) =>
-      SPANISH_DIFFERENTIAL_HEADINGS.has(normalizeHeading(heading))
-        ? `${prefix}Tres diagnósticos diferenciales principales`
-        : line
-  );
+  return String(markdown || "")
+    .replace(/^(#{1,6}\s+)(.+?)\s*$/gm, (line, prefix, heading) => {
+      if (differential.variants.includes(normalizeHeading(heading)))
+        return `${prefix}${differential.title}`;
+      return labels[heading] ? `${prefix}${labels[heading]}` : line;
+    })
+    .replace(/\*\*([^*\n]+?)(\s*:)?\*\*/g, (bold, label, colon = "") =>
+      labels[label] ? `**${labels[label]}${colon}**` : bold
+    );
 }
 
 async function getPatientLanguage(patientId) {
-  if (!patientId) return "en";
+  if (!patientId) return DEFAULT_LANG;
   try {
     const { rows } = await pool.query(
       `SELECT language FROM care_ai.users WHERE id = $1`,
       [patientId]
     );
-    return rows[0]?.language === "es" ? "es" : "en";
+    return toSupportedLang(rows[0]?.language);
   } catch {
-    return "en";
+    return DEFAULT_LANG;
   }
 }
 
@@ -400,14 +447,22 @@ async function summarizeSession(sessionId) {
     ? updateProfileFromTranscript(patientId, sessionId, transcript, lang)
     : null;
 
-  const headingInstruction =
-    lang === "es"
-      ? '\nFor the differential section, use this exact heading: "## Tres diagnósticos diferenciales principales".'
-      : "";
+  const differential = DIFFERENTIAL_HEADINGS[lang];
+  const headingInstruction = differential
+    ? `\nFor the differential section, use this exact heading: "## ${differential.title}".`
+    : "";
+  const labelInstruction = SUMMARY_LABELS[lang]
+    ? "\nTranslate the headings and labels exactly like this:\n" +
+      Object.entries(SUMMARY_LABELS[lang])
+        .map(([from, to]) => `- "${from}" -> "${to}"`)
+        .join("\n") +
+      "\nDo not copy the parenthesized guidance from the template."
+    : "";
   const systemInstruction =
     SUMMARY_PROMPT +
     `\n\nOUTPUT LANGUAGE: Write the ENTIRE summary in ${langName}, translating the section headings and all content into ${langName}. Keep the Markdown structure and heading order intact.` +
-    headingInstruction;
+    headingInstruction +
+    labelInstruction;
 
   const model = genAI.getGenerativeModel({
     model: MODEL_NAME,

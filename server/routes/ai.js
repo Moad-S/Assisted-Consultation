@@ -4,15 +4,13 @@ const router = asyncRouter();
 const { pool } = require("../db");
 const { requireAuth, requireRole } = require("../middleware/authz");
 const { endActiveSessionForPatient } = require("./patient");
+const { LANG_NAMES, DEFAULT_LANG, isSupportedLang } = require("../utils/languages");
 
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 
 const genAI = new GoogleGenerativeAI(process.env.GOOGLE_API_KEY);
 const MODEL_NAME = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 const ENV_SYSTEM_PROMPT = (process.env.GEMINI_SYSTEM_PROMPT || "").trim();
-
-const SUPPORTED_LANGS = ["en", "es"];
-const LANG_NAMES = { en: "English", es: "Spanish" };
 
 // The exact sentence the AI must use to end the intake, per language, plus a
 // diacritic-insensitive "signature" used to detect that ending in the reply.
@@ -26,6 +24,11 @@ const CLOSING = {
     sentence:
       "Gracias por responder a mis preguntas. Ahora es el momento de que vea al médico.",
     signature: "es el momento de que vea al medico",
+  },
+  fr: {
+    sentence:
+      "Merci d'avoir répondu à mes questions. C'est maintenant le moment de voir le médecin.",
+    signature: "le moment de voir le medecin",
   },
 };
 
@@ -50,17 +53,17 @@ function isClosingReply(reply) {
 
 async function resolveLang(req) {
   const fromBody = req.body?.lang;
-  if (SUPPORTED_LANGS.includes(fromBody)) return fromBody;
+  if (isSupportedLang(fromBody)) return fromBody;
   try {
     const { rows } = await pool.query(
       `SELECT language FROM care_ai.users WHERE id = $1`,
       [req.user.sub]
     );
-    if (SUPPORTED_LANGS.includes(rows[0]?.language)) return rows[0].language;
+    if (isSupportedLang(rows[0]?.language)) return rows[0].language;
   } catch {
     /* fall through to default */
   }
-  return "en";
+  return DEFAULT_LANG;
 }
 
 async function getOwnedSession(patientUserId, sessionId) {
@@ -174,7 +177,15 @@ async function fetchPatientContext(userId) {
 const STRIP_FALLBACK = {
   en: "Thanks for the information. Could you tell me a bit more about your symptoms?",
   es: "Gracias por la información. ¿Podría contarme un poco más sobre sus síntomas?",
+  fr: "Merci pour ces informations. Pourriez-vous m'en dire un peu plus sur vos symptômes ?",
 };
+
+// French advice, matched against normalizeForMatch() text (no accents or
+// punctuation). "vous prenez" repeats what the patient takes, so it is allowed.
+const FR_RECOMMENDER =
+  /\b(recommand\w*|conseill\w*|sugger\w*|devriez|devrez|devez|faut|faudra\w*|envisage\w*|(?<!vous )prenez|prendre|utilise[rz]|commence[rz]|prescri\w*|posologie|besoin)\b/;
+const FR_TARGETS =
+  /\b(radio(graphie)?s?|echographies?|scanners?|irm|imagerie|tomodensitometrie|antibiotiques?|antivira(l|ux)|(cortico)?steroides?|corticoides?|cortisone|ibuprofene|naproxene|acetaminophene|paracetamol|amoxicilline|aspirine|analgesiques?|antidouleurs?|anti inflammatoires?|doses?|mg)\b/;
 
 function stripAdvice(markdown = "", lang = "en") {
   const lines = String(markdown).split("\n");
@@ -182,7 +193,8 @@ function stripAdvice(markdown = "", lang = "en") {
 
   for (let raw of lines) {
     const line = raw.trim();
-    const lower = line.toLowerCase();
+    const lower = line.toLowerCase().replace(/\s+:/g, ":"); // French puts a space before colons
+    const plain = normalizeForMatch(line);
 
     if (!line) {
       cleaned.push(raw);
@@ -200,6 +212,12 @@ function stripAdvice(markdown = "", lang = "en") {
       "**consideraciones sobre medicamentos",
       "imágenes:",
       "pruebas de imagen:",
+      "**examens possibles",
+      "**examens à envisager",
+      "**imagerie à envisager",
+      "**considérations médicamenteuses",
+      "imagerie:",
+      "imagerie à envisager:",
     ];
     if (bannedHeadings.some((h) => lower.startsWith(h))) continue;
 
@@ -214,6 +232,8 @@ function stripAdvice(markdown = "", lang = "en") {
       );
 
     if (hasRecommender && targets) continue;
+    if (!line.endsWith("?") && FR_RECOMMENDER.test(plain) && FR_TARGETS.test(plain))
+      continue;
 
     cleaned.push(raw);
   }
@@ -311,7 +331,9 @@ router.post(
         "- Keep questions concise and one at a time.",
         ...demographicRules.map((r) => `- ${r}`),
         "",
-        `LANGUAGE: Conduct the ENTIRE conversation in ${langName}. Every message to the patient MUST be written in ${langName}, regardless of the language the patient writes in.`,
+        `LANGUAGE: Conduct the ENTIRE conversation in ${langName}. Every message to the patient MUST be written in ${langName}, regardless of the language the patient writes in.${
+          lang === "fr" ? ' Always address the patient formally, with "vous".' : ""
+        }`,
         `ENDING: When (and only when) you are ready to end the intake, your final message MUST be exactly this sentence in ${langName} and nothing else: "${CLOSING[lang].sentence}"`,
         kickoff
           ? `\nKICKOFF BEHAVIOR: Greet the patient briefly in ${langName} (use their name if provided) and ask only ONE short question to elicit the chief concern. Do not give advice.`
