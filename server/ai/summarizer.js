@@ -2,7 +2,7 @@ const { pool } = require("../db");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 
 const genAI = new GoogleGenerativeAI(process.env.GOOGLE_API_KEY);
-const MODEL_NAME = process.env.GEMINI_MODEL || "gemini-2.0-flash-lite";
+const MODEL_NAME = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 
 const DEFAULT_SUMMARY_PROMPT = `
 You are a clinical intake summarizer and decision-support assistant for a doctor reviewing a patient's pre-consultation chat.
@@ -347,6 +347,20 @@ async function upsertPatientProfile(patientId, sourceSessionId, updateObj) {
   }
 }
 
+async function updateProfileFromTranscript(
+  patientId,
+  sessionId,
+  transcript,
+  lang
+) {
+  try {
+    const update = await extractProfileUpdateFromTranscript(transcript, lang);
+    if (update) await upsertPatientProfile(patientId, sessionId, update);
+  } catch (e) {
+    console.warn("[profile] extraction/upsert failed:", e?.message || e);
+  }
+}
+
 async function summarizeSession(sessionId) {
   const { rows: sessRows } = await pool.query(
     `SELECT id, patient_id
@@ -380,6 +394,12 @@ async function summarizeSession(sessionId) {
 
   const lang = await getPatientLanguage(patientId);
   const langName = LANG_NAMES[lang] || "English";
+
+  // Runs alongside the summary so the profile is saved even if the summary fails
+  const profileUpdate = patientId
+    ? updateProfileFromTranscript(patientId, sessionId, transcript, lang)
+    : null;
+
   const headingInstruction =
     lang === "es"
       ? '\nFor the differential section, use this exact heading: "## Tres diagnósticos diferenciales principales".'
@@ -416,17 +436,7 @@ async function summarizeSession(sessionId) {
     [sessionId, md]
   );
 
-  if (patientId) {
-    try {
-      const update = await extractProfileUpdateFromTranscript(transcript, lang);
-      if (update) {
-        await upsertPatientProfile(patientId, sessionId, update);
-      }
-    } catch (e) {
-      console.warn("[profile] extraction/upsert failed:", e?.message || e);
-    }
-  }
-
+  await profileUpdate;
   return md;
 }
 

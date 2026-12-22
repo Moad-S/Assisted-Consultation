@@ -1,88 +1,135 @@
+@import "@fontsource-variable/atkinson-hyperlegible-next/wght.css";
+@import "@fontsource-variable/atkinson-hyperlegible-next/wght-italic.css";
 @import "tailwindcss";
 @plugin "@tailwindcss/typography";
 
+/*
+ * Conversation is plain ink on white. Anything that is part of the clinical
+ * record sits on `record`. Red and amber are reserved for clinical alerts and
+ * errors, never decoration.
+ */
 @theme {
-  --color-primary-50: #ecfdf5;
-  --color-primary-100: #d1fae5;
-  --color-primary-200: #a7f3d0;
-  --color-primary-300: #6ee7b7;
-  --color-primary-400: #34d399;
-  --color-primary-500: #10b981;
-  --color-primary-600: #059669;
-  --color-primary-700: #047857;
-  --color-primary-800: #065f46;
-  --color-primary-900: #064e3b;
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-transparent: transparent;
+  --color-current: currentColor;
 
-  --color-accent: #f97316;
-  --color-accent-soft: #fff7ed;
-  --color-accent-hover: #ea580c;
-
-  --color-success: #22c55e;
-  --color-warning: #eab308;
-  --color-danger: #ef4444;
-
-  --color-canvas: #f7f6f3;
+  --color-ground: #f2f5f6;
   --color-surface: #ffffff;
-  --color-surface-alt: #faf9f7;
-  --color-elevated: #ffffff;
-  --color-border: #e8e5e0;
-  --color-border-subtle: #f0eee9;
+  --color-line: #d5dde1;
+  --color-line-strong: #7b8a92; /* form control outlines, 3:1 on white */
 
-  --color-ink: #1e1e2e;
-  --color-ink-muted: #78716c;
-  --color-ink-faint: #a8a29e;
+  --color-ink: #13242c;
+  --color-ink-muted: #4a5b64;
 
-  --color-text: #1e1e2e;
-  --color-text-muted: #78716c;
+  --color-record: #0b4a5d;
+  --color-record-line: #2f6778;
+  --color-record-muted: #c3d9e0;
 
-  --color-doctor: #6366f1;
-  --color-doctor-soft: #eef2ff;
-  --color-patient: #10b981;
-  --color-patient-soft: #ecfdf5;
+  --color-action: #0f6078;
+  --color-action-hover: #0b4a5d;
+  --color-tint: #e6eff2;
 
-  --font-display: "Sora", system-ui, sans-serif;
-  --font-sans: "DM Sans", system-ui, sans-serif;
+  --color-alert: #a3211a;
+  --color-alert-hover: #861912;
+  --color-alert-tint: #fceeec;
+  --color-caution: #744600;
+  --color-caution-tint: #fdf2da;
+  --color-good: #1b6642;
+
+  --font-sans: "Atkinson Hyperlegible Next Variable", system-ui, sans-serif;
+
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.25rem;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.375rem;
 }
 
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-border) transparent;
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--color-ground);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  button:not(:disabled),
+  summary,
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-action);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--color-record);
+    color: var(--color-white);
+  }
+
+  dialog::backdrop {
+    background-color: rgb(19 36 44 / 0.5);
+  }
 }
 
-body {
-  margin: 0;
-  min-height: 100vh;
-  background-color: var(--color-canvas);
+/* On the dark record colour the default focus ring would disappear */
+@utility on-record {
+  & :focus-visible {
+    outline-color: var(--color-white);
+  }
+}
+
+@utility control {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.375rem;
+  background-color: var(--color-surface);
   color: var(--color-ink);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  font-size: 1rem;
+  line-height: 1.5rem;
+
+  &::placeholder {
+    color: var(--color-ink-muted);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--color-action);
+    outline-offset: 0;
+    border-color: var(--color-action);
+  }
+  &[aria-invalid="true"] {
+    border-color: var(--color-alert);
+  }
+  &:disabled {
+    background-color: var(--color-ground);
+    color: var(--color-ink-muted);
+    cursor: not-allowed;
+  }
 }
 
-/* Subtle noise texture overlay */
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 9999;
-  opacity: 0.018;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
-  background-repeat: repeat;
-  background-size: 256px 256px;
-}
-
-/* Smooth transitions on interactive elements */
-button, a, input, select, textarea {
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-input:focus, select:focus, textarea:focus {
-  outline: none;
-}
-
-/* Custom selection color */
-::selection {
-  background-color: var(--color-primary-200);
-  color: var(--color-primary-900);
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

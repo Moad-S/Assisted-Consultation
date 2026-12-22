@@ -134,7 +134,7 @@ This serves the built app and the API together at http://localhost:5001.
 | `JWT_SECRET` | yes | insecure dev value | Signs login tokens |
 | `GOOGLE_API_KEY` | yes | none | Gemini API key |
 | `PORT` | no | `5000` | API port. Keep it at `5001`, because the client proxies `/api` to that port. |
-| `GEMINI_MODEL` | no | `gemini-2.0-flash-lite` | Gemini model used for chat, summaries and extraction |
+| `GEMINI_MODEL` | no | `gemini-3.5-flash-lite` | Gemini model used for chat, summaries and extraction |
 | `GEMINI_SYSTEM_PROMPT` | no | built-in | Overrides the intake interview prompt |
 | `GEMINI_SUMMARY_PROMPT` | no | built-in | Overrides the session summary prompt |
 | `GEMINI_PROFILE_PROMPT` | no | built-in | Overrides the profile extraction prompt |
@@ -151,6 +151,7 @@ This serves the built app and the API together at http://localhost:5001.
 | `createdb: command not found` | PostgreSQL isn't on your PATH. On a Mac with Homebrew, run `brew link postgresql@16 --force`. |
 | `database "care_ai_db" does not exist` | Run step 2 again. |
 | `relation "care_ai.users" does not exist` | You skipped `psql care_ai_db -f server/init.sql`. |
+| `column "language" does not exist` | Your database is from an older version. Run `psql care_ai_db -f server/init.sql` again; it keeps your data. |
 | Login or signup fails with a server error | Open http://localhost:5001/api/health/db. If it doesn't say `"ok": true`, `DATABASE_URL` is wrong. |
 | `EADDRINUSE: 5001` or `5173` | Another process is using the port. Stop it with `lsof -ti :5001 \| xargs kill`. |
 | The AI doesn't reply | Check `GOOGLE_API_KEY`, and check that `GEMINI_MODEL` is still offered in [AI Studio](https://aistudio.google.com). |
@@ -162,8 +163,10 @@ This serves the built app and the API together at http://localhost:5001.
 ```
 ├── client/                 React app (Vite)
 │   └── src/
-│       ├── pages/          Login, Signup, PatientHome, DoctorHome
-│       ├── components/     ProtectedRoute, Markdown, LanguageToggle
+│       ├── index.css       Design tokens (colours, type) and base styles
+│       ├── pages/          Home, Login, Signup, PatientHome, DoctorHome
+│       ├── components/     Shared UI, plus patient/ and doctor/ screens
+│       ├── hooks/          Data loading, date formatting, media queries
 │       ├── i18n/           en.json, es.json translations
 │       └── auth.js         Token helpers
 │

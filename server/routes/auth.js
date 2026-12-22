@@ -1,12 +1,17 @@
-const express = require("express");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const { pool } = require("../db");
 const { requireAuth } = require("../middleware/authz");
+const { asyncRouter } = require("../utils/asyncRouter");
 
-const router = express.Router();
+const router = asyncRouter();
 const JWT_SECRET = process.env.JWT_SECRET || "dev_secret_change_me";
 const SUPPORTED_LANGS = ["en", "es"];
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_EMAIL_LENGTH = 254;
+
+const cleanEmail = (value) =>
+  typeof value === "string" ? value.trim().toLowerCase() : "";
 
 const signUser = (u) =>
   jwt.sign({ sub: u.id, email: u.email, role: u.role }, JWT_SECRET, {
@@ -15,7 +20,8 @@ const signUser = (u) =>
 
 router.post("/signup", async (req, res) => {
   try {
-    const { email, password, role, displayName } = req.body;
+    const { password, role, displayName } = req.body;
+    const email = cleanEmail(req.body.email);
 
     if (!email || !password || !role)
       return res
@@ -25,13 +31,15 @@ router.post("/signup", async (req, res) => {
       return res
         .status(400)
         .json({ error: "role must be 'patient' or 'doctor'" });
-    if (password.length < 6)
+    if (!EMAIL_RE.test(email) || email.length > MAX_EMAIL_LENGTH)
+      return res.status(400).json({ error: "invalid email address" });
+    if (typeof password !== "string" || password.length < 6)
       return res
         .status(400)
         .json({ error: "password must be at least 6 characters" });
 
     const { rows: existing } = await pool.query(
-      `SELECT id FROM care_ai.users WHERE email = $1`,
+      `SELECT id FROM care_ai.users WHERE LOWER(email) = $1`,
       [email]
     );
     if (existing.length)
@@ -73,7 +81,8 @@ router.post("/signup", async (req, res) => {
 
 router.post("/login", async (req, res) => {
   try {
-    const { email, password, role } = req.body;
+    const { password, role } = req.body;
+    const email = typeof req.body.email === "string" ? req.body.email.trim() : "";
     if (!email || !password || !role)
       return res
         .status(400)
@@ -83,10 +92,16 @@ router.post("/login", async (req, res) => {
         .status(400)
         .json({ error: "role must be 'patient' or 'doctor'" });
 
+    if (typeof password !== "string")
+      return res.status(400).json({ error: "password must be text" });
+
+    // Older accounts may differ only by capitals, so prefer the exact match
     const { rows } = await pool.query(
       `SELECT id, role, email, display_name, password_hash, language
        FROM care_ai.users
-       WHERE email = $1 AND role = $2`,
+       WHERE LOWER(email) = LOWER($1) AND role = $2
+       ORDER BY (email::text = $1) DESC, id
+       LIMIT 1`,
       [email, role]
     );
     const user = rows[0];

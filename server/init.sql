@@ -12,6 +12,10 @@ CREATE TABLE IF NOT EXISTS care_ai.users (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Added after the first release; upgrades databases created before it
+ALTER TABLE care_ai.users
+  ADD COLUMN IF NOT EXISTS language VARCHAR(5) NOT NULL DEFAULT 'en';
+
 -- Patients table
 CREATE TABLE IF NOT EXISTS care_ai.patients (
   id            SERIAL PRIMARY KEY,

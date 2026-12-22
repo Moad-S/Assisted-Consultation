@@ -5,6 +5,7 @@ const cors = require("cors");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const { pool } = require("./db");
 const { requireAuth, requireRole } = require("./middleware/authz");
+const { errorHandler } = require("./middleware/errors");
 const authRoutes = require("./routes/auth");
 const patientRoutes = require("./routes/patient");
 const doctorRoutes = require("./routes/doctor");
@@ -63,8 +64,8 @@ app.get(
 
 const CANDIDATES = [
   process.env.GEMINI_DEFAULT_MODEL,
-  "gemini-2.0-flash-lite",
-  "gemini-2.0-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3.5-flash",
   "gemini-2.5-flash",
   "gemini-2.5-pro",
 ].filter(Boolean);
@@ -99,6 +100,8 @@ app.get(
       .json({ ok: false, error: "All candidate models failed" });
   }
 );
+
+app.use(errorHandler);
 
 app.listen(PORT, () =>
   console.log(`✅ API running at: http://localhost:${PORT}`)

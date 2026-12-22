@@ -3,6 +3,7 @@ require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
 const cors = require('cors');
 const { pool } = require('./db');
+const { errorHandler } = require('./middleware/errors');
 const authRoutes = require('./routes/auth');
 const patientRoutes = require('./routes/patient');
 const doctorRoutes = require('./routes/doctor');
@@ -31,5 +32,7 @@ app.use(express.static(clientDist));
 app.get('*', (req, res) => {
   res.sendFile(path.join(clientDist, 'index.html'));
 });
+
+app.use(errorHandler);
 
 app.listen(5001, () => console.log('Server+Client running at http://localhost:5001'));

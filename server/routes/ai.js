@@ -1,5 +1,6 @@
-const express = require("express");
-const router = express.Router();
+const { asyncRouter } = require("../utils/asyncRouter");
+
+const router = asyncRouter();
 const { pool } = require("../db");
 const { requireAuth, requireRole } = require("../middleware/authz");
 const { endActiveSessionForPatient } = require("./patient");
@@ -7,7 +8,7 @@ const { endActiveSessionForPatient } = require("./patient");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 
 const genAI = new GoogleGenerativeAI(process.env.GOOGLE_API_KEY);
-const MODEL_NAME = process.env.GEMINI_MODEL || "gemini-2.0-flash-lite";
+const MODEL_NAME = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 const ENV_SYSTEM_PROMPT = (process.env.GEMINI_SYSTEM_PROMPT || "").trim();
 
 const SUPPORTED_LANGS = ["en", "es"];
@@ -74,12 +75,12 @@ async function getOwnedSession(patientUserId, sessionId) {
 
 function computeAge(dob) {
   if (!dob) return null;
-  const d = new Date(dob);
-  if (isNaN(d.getTime())) return null;
+  const [year, month, day] = String(dob).split("-").map(Number);
+  if (!year || !month || !day) return null;
   const now = new Date();
-  let age = now.getFullYear() - d.getFullYear();
-  const m = now.getMonth() - d.getMonth();
-  if (m < 0 || (m === 0 && now.getDate() < d.getDate())) age--;
+  let age = now.getFullYear() - year;
+  const m = now.getMonth() + 1 - month;
+  if (m < 0 || (m === 0 && now.getDate() < day)) age--;
   return age;
 }
 function normSex(s) {
@@ -144,8 +145,7 @@ async function fetchPatientContext(userId) {
   lines.push(`Patient: ${name || "—"}`);
   if (sex && sex !== "unknown") lines.push(`Sex: ${sex}`);
   if (age != null) lines.push(`Age: ${age}`);
-  if (ctx.dob)
-    lines.push(`DOB: ${new Date(ctx.dob).toISOString().slice(0, 10)}`);
+  if (ctx.dob) lines.push(`DOB: ${ctx.dob}`);
   const pushList = (label, v) => {
     if (!v) return;
     if (Array.isArray(v)) {

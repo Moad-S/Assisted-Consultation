@@ -1,4 +1,6 @@
-const router = require("express").Router();
+const { asyncRouter } = require("../utils/asyncRouter");
+
+const router = asyncRouter();
 const { pool } = require("../db");
 const { requireAuth, requireRole } = require("../middleware/authz");
 
@@ -7,125 +9,6 @@ try {
   ({ summarizeSession } = require("../ai/summarizer"));
 } catch {
   summarizeSession = null;
-}
-
-let genAI = null;
-let MODEL_NAME = process.env.GEMINI_MODEL || "gemini-2.0-flash-lite";
-try {
-  if (process.env.GOOGLE_API_KEY) {
-    const { GoogleGenerativeAI } = require("@google/generative-ai");
-    genAI = new GoogleGenerativeAI(process.env.GOOGLE_API_KEY);
-  }
-} catch {
-  genAI = null;
-}
-
-const PROFILE_JSON_PROMPT = String.raw`
-You are an intake information extractor. From the following patient/AI chat transcript,
-return a single JSON object matching this EXACT schema (no extra keys, no comments):
-
-{
-  "chronic_conditions": [ "string" ],
-  "allergies": [ "string" ],
-  "current_medications": [ "string" ],
-  "past_medical_history": [ "string" ],
-  "past_surgical_history": [ "string" ],
-  "family_history": [ "string" ],
-  "social_history": {
-    "smoking": "yes|no|former|unknown",
-    "alcohol": "yes|no|unknown",
-    "drugs": "yes|no|unknown"
-  },
-  "pregnancy_status": "pregnant|not_pregnant|unknown"
-}
-
-Rules:
-- Use only information explicitly present in the transcript.
-- If a field is not mentioned, use [] for arrays or "unknown" for categorical fields.
-- Do NOT diagnose or infer anything. No free-text outside the JSON.
-`;
-
-function tryJsonParse(s) {
-  if (!s) return null;
-  const cleaned = String(s)
-    .trim()
-    .replace(/^```json\s*/i, "")
-    .replace(/^```\s*/i, "")
-    .replace(/```$/i, "")
-    .trim();
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    return null;
-  }
-}
-
-async function upsertProfileFromSession(sessionId) {
-  if (!genAI) return;
-
-  try {
-    const { rows: msgs } = await pool.query(
-      `
-      SELECT sender, content
-        FROM care_ai.chat_messages
-       WHERE session_id = $1
-       ORDER BY created_at ASC
-    `,
-      [sessionId]
-    );
-
-    if (!msgs.length) return;
-
-    const transcript = msgs
-      .map((m) => `${m.sender}: ${m.content}`)
-      .join("\n")
-      .slice(-10000);
-
-    const { rows: srows } = await pool.query(
-      `SELECT s.patient_id, u.language
-         FROM care_ai.chat_sessions s
-         JOIN care_ai.users u ON u.id = s.patient_id
-        WHERE s.id = $1`,
-      [sessionId]
-    );
-    if (!srows.length) return;
-    const patientId = srows[0].patient_id;
-    const langName = srows[0].language === "es" ? "Spanish" : "English";
-
-    const model = genAI.getGenerativeModel({ model: MODEL_NAME });
-    const resp = await model.generateContent([
-      { text: PROFILE_JSON_PROMPT },
-      {
-        text:
-          `LANGUAGE: Write free-text array values in ${langName}. ` +
-          `Keep JSON keys and the categorical enum values (smoking/alcohol/drugs: "yes|no|former|unknown", pregnancy_status: "pregnant|not_pregnant|unknown") exactly as specified — do NOT translate those.`,
-      },
-      { text: `TRANSCRIPT:\n${transcript}` },
-    ]);
-
-    const text =
-      resp?.response?.text?.() ||
-      resp?.response?.candidates?.[0]?.content?.parts?.[0]?.text ||
-      null;
-
-    const extracted = tryJsonParse(text);
-    if (!extracted) return;
-
-    await pool.query(
-      `
-      INSERT INTO care_ai.patient_profiles (patient_id, data, source_session_id)
-      VALUES ($1, $2::jsonb, $3)
-      ON CONFLICT (patient_id)
-      DO UPDATE SET
-        data = care_ai.patient_profiles.data || EXCLUDED.data,
-        source_session_id = EXCLUDED.source_session_id,
-        updated_at = NOW()
-    `,
-      [patientId, JSON.stringify(extracted), sessionId]
-    );
-  } catch (err) {
-    console.error("[profile-extract] non-fatal error:", err.message || err);
-  }
 }
 
 router.get("/me", requireAuth, requireRole("patient"), async (req, res) => {
@@ -201,11 +84,6 @@ async function endActiveSessionForPatient(patientId, sessionId = null) {
           )
         );
       }
-      setImmediate(() =>
-        upsertProfileFromSession(sid).catch((e) =>
-          console.error("[profile-extract] failed for sid", sid, e)
-        )
-      );
     }
   }
 

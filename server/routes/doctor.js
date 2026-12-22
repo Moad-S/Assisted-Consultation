@@ -1,10 +1,12 @@
-const router = require("express").Router();
+const { asyncRouter } = require("../utils/asyncRouter");
+
+const router = asyncRouter();
 const { pool } = require("../db");
 const { requireAuth, requireRole } = require("../middleware/authz");
 
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const genAI = new GoogleGenerativeAI(process.env.GOOGLE_API_KEY);
-const MODEL_NAME = process.env.GEMINI_MODEL || "gemini-2.0-flash-lite";
+const MODEL_NAME = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 
 const DEFAULT_NOTE_PROFILE_EXTRACT_PROMPT = `
 You extract structured patient-profile facts ONLY from a doctor's note.
@@ -346,13 +348,44 @@ function normalizeSubstanceUse(existingObj, patchObj) {
 function isPrescriptionLikeItem(s) {
   const t = safeText(s).trim();
   if (!t) return false;
-  if (/^(discontinue|suspender|suspende|descontinuar)\s*:/i.test(t)) return true;
+  if (RX_DISCONTINUE.test(t)) return true;
   if (RX_PAREN_DUR.test(t)) return true;
   if (RX_X_DUR.test(t)) return true;
   if (RX_FOR_NUM.test(t)) return true;
   if (RX_FOR_WORD.test(t)) return true;
   if (RX_DUR_OF_NUM.test(t)) return true;
   return false;
+}
+
+const RX_DISCONTINUE = /^(discontinue|suspender|suspende|descontinuar)\s*:\s*/i;
+const RX_STOPPED = /\((discontinued|stopped|suspendido|descontinuado)\)/i;
+
+// Names a medication goes by, without dose or schedule:
+// "Xanax (alprazolam) 0.5mg daily" -> ["xanax", "alprazolam"]
+function medicationNames(s) {
+  return safeText(s)
+    .toLowerCase()
+    .split(/[()]/)
+    .map((part) => part.replace(/(^|\s)\d.*$/, "").trim())
+    .filter(Boolean);
+}
+
+// Labels discontinued medications rather than deleting them, so the doctor still
+// sees the history. A stop with a duration is a pause, so it is left alone.
+function markDiscontinued(medications, prescriptions, lang) {
+  const stopped = new Set(
+    normalizeList(prescriptions)
+      .filter((rx) => RX_DISCONTINUE.test(rx) && !RX_PAREN_DUR.test(rx))
+      .flatMap((rx) => medicationNames(rx.replace(RX_DISCONTINUE, "")))
+  );
+  const label = lang === "es" ? "suspendido" : "discontinued";
+  return dedupePreserve(
+    normalizeList(medications).map((med) =>
+      !RX_STOPPED.test(med) && medicationNames(med).some((n) => stopped.has(n))
+        ? `${med} (${label})`
+        : med
+    )
+  );
 }
 
 function sanitizeProfilePatch(patch) {
@@ -631,6 +664,12 @@ async function mergeDoctorNoteIntoPatientProfile({
     mergeList("medications", canonicalizePatientMedication);
   if (patch?.doctor_prescriptions)
     mergeList("doctor_prescriptions", canonicalizePrescription);
+  if (merged.medications)
+    merged.medications = markDiscontinued(
+      merged.medications,
+      patch?.doctor_prescriptions,
+      lang
+    );
 
   if (patch?.allergies)
     mergeList("allergies", (a) => canonicalizeAllergy(a, lang));
